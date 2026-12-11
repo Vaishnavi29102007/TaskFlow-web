@@ -1,5 +1,6 @@
+const path = require('path');
 const dotenv = require('dotenv');
-dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '.env') });
 
 const mongoose = require('mongoose');
 const connectDB = require('./config/db');
@@ -7,18 +8,32 @@ const app = require('./app');
 
 const PORT = process.env.PORT || 5000;
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const connectWithRetry = async (attempts = 3, delayMs = 3000) => {
+  for (let i = 1; i <= attempts; i += 1) {
+    const connected = await connectDB();
+    if (connected) return true;
+    if (i < attempts) {
+      console.warn(`Retrying MongoDB connection (${i}/${attempts - 1}) in ${delayMs / 1000}s...`);
+      await sleep(delayMs);
+    }
+  }
+  return false;
+};
+
 const startServer = async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'YOUR_SECRET_KEY') {
     console.error(
-      'FATAL: JWT_SECRET is not configured in backend/.env. Please set a strong secret key.'
+      'FATAL: JWT_SECRET is not configured. Add JWT_SECRET in backend/.env or Render Environment Variables.'
     );
     process.exit(1);
   }
 
-  const dbConnected = await connectDB();
+  const dbConnected = await connectWithRetry(3, 3000);
   if (!dbConnected) {
     console.error(
-      'FATAL: Express server aborted startup because MongoDB connection failed. Fix MONGODB_URI / Atlas credentials or Network Access in backend/.env and restart.'
+      'FATAL: Express server aborted startup because MongoDB connection failed. Verify MONGODB_URI and Atlas Network Access (0.0.0.0/0).'
     );
     process.exit(1);
   }
