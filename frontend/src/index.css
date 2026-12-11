@@ -12,6 +12,11 @@
     background-attachment: fixed;
   }
 
+  select option {
+    background-color: #0b1026;
+    color: #f1f5f9;
+  }
+
   /* Custom dark scrollbar */
   ::-webkit-scrollbar {
     width: 7px;

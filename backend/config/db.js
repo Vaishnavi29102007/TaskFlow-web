@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 let listenersAttached = false;
+let pendingConnection = null;
 
 /**
  * Safely encode unencoded '@' or ':' characters in the password portion of a MongoDB URI.
@@ -38,9 +39,17 @@ const normalizeMongoUri = (rawUri) => {
 
 /**
  * Connect to MongoDB Atlas (or local MongoDB) using MONGODB_URI.
- * Explicitly targets the TaskFlowDB database via Mongoose dbName option.
+ * Uses a singleton guard to avoid duplicate connections and explicitly targets TaskFlowDB.
  */
 const connectDB = async () => {
+  if (mongoose.connection.readyState === 1) {
+    return true;
+  }
+
+  if (pendingConnection) {
+    return pendingConnection;
+  }
+
   const rawUri = process.env.MONGODB_URI || process.env.MONGO_URI;
 
   if (!rawUri || rawUri.includes('YOUR_MONGODB_ATLAS_CONNECTION_STRING')) {
@@ -63,42 +72,54 @@ const connectDB = async () => {
   if (!listenersAttached) {
     listenersAttached = true;
     mongoose.connection.on('connected', () => {
-      console.log('Mongoose connection state: connected');
+      console.log('MongoDB connected successfully.');
+    });
+    mongoose.connection.on('reconnected', () => {
+      console.log('MongoDB reconnected successfully.');
     });
     mongoose.connection.on('error', (err) => {
-      console.error(`MongoDB runtime error: ${err.message}`);
+      console.error(`MongoDB connection error: ${err.message}`);
     });
     mongoose.connection.on('disconnected', () => {
       console.warn('MongoDB disconnected.');
     });
   }
 
-  try {
-    const conn = await mongoose.connect(uri, {
-      dbName: 'TaskFlowDB',
-      serverSelectionTimeoutMS: 10000,
-    });
-    console.log(
-      `MongoDB connected successfully: host=${conn.connection.host}, database=${conn.connection.name}`
-    );
-    return true;
-  } catch (error) {
-    console.error(`MongoDB connection failed: ${error.message}`);
-    if (/bad auth|authentication failed/i.test(error.message)) {
-      console.error(
-        'Hint: Verify your MongoDB Atlas database username and password under Atlas -> Database Access, and URL-encode special characters in backend/.env.'
+  pendingConnection = (async () => {
+    try {
+      const conn = await mongoose.connect(uri, {
+        dbName: 'TaskFlowDB',
+        serverSelectionTimeoutMS: 15000,
+        socketTimeoutMS: 45000,
+        heartbeatFrequencyMS: 10000,
+        maxPoolSize: 10,
+      });
+      console.log(
+        `MongoDB connected successfully: host=${conn.connection.host}, database=${conn.connection.name}`
       );
-    } else if (/ENOTFOUND|querySrv/i.test(error.message)) {
-      console.error(
-        'Hint: Verify your MongoDB Atlas cluster hostname and ensure special characters in the password (like "@") are URL-encoded as "%40".'
-      );
-    } else if (/ServerSelectionError|timed out|whitelist|IP/i.test(error.message)) {
-      console.error(
-        'Hint: Verify your IP address is allowed in MongoDB Atlas -> Network Access (e.g., Add Current IP or 0.0.0.0/0 for dev).'
-      );
+      return true;
+    } catch (error) {
+      console.error(`MongoDB connection error: ${error.message}`);
+      if (/bad auth|authentication failed/i.test(error.message)) {
+        console.error(
+          'Hint: Verify your MongoDB Atlas database username and password under Atlas -> Database Access, and URL-encode special characters in backend/.env.'
+        );
+      } else if (/ENOTFOUND|querySrv/i.test(error.message)) {
+        console.error(
+          'Hint: Verify your MongoDB Atlas cluster hostname and ensure special characters in the password (like "@") are URL-encoded as "%40".'
+        );
+      } else if (/ServerSelectionError|timed out|whitelist|IP/i.test(error.message)) {
+        console.error(
+          'Hint: Verify your IP address is allowed in MongoDB Atlas -> Network Access (e.g., Add Current IP or 0.0.0.0/0).'
+        );
+      }
+      return false;
+    } finally {
+      pendingConnection = null;
     }
-    return false;
-  }
+  })();
+
+  return pendingConnection;
 };
 
 module.exports = connectDB;

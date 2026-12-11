@@ -19,8 +19,10 @@ export const AuthProvider = ({ children }) => {
     try {
       const data = await authService.getMe();
       setUser(data.user);
-    } catch {
-      clearStoredToken();
+    } catch (err) {
+      if (err?.status === 401) {
+        clearStoredToken();
+      }
       setUser(null);
     } finally {
       setLoading(false);

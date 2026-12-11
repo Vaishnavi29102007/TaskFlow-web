@@ -8,6 +8,7 @@ const dashboardRoutes = require('./routes/dashboardRoutes');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
+app.set('trust proxy', 1);
 
 const normalizeOrigin = (url) => String(url || '').trim().replace(/\/+$/, '');
 
@@ -15,6 +16,15 @@ const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
   .split(',')
   .map(normalizeOrigin)
   .filter(Boolean);
+
+const isOriginAllowed = (origin) => {
+  if (allowedOrigins.includes(origin)) return true;
+  return allowedOrigins.some((pattern) => {
+    if (!pattern.includes('*')) return false;
+    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+    return new RegExp(`^${escaped}$`).test(origin);
+  });
+};
 
 if (process.env.NODE_ENV === 'production' && !process.env.CLIENT_URL) {
   console.warn(
@@ -30,7 +40,7 @@ app.use(
       }
 
       const cleanOrigin = normalizeOrigin(origin);
-      if (allowedOrigins.includes(cleanOrigin)) {
+      if (isOriginAllowed(cleanOrigin)) {
         return callback(null, true);
       }
 

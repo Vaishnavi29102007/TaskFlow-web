@@ -55,7 +55,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 20000,
+  timeout: 60000,
 });
 
 api.interceptors.request.use(
@@ -81,11 +81,11 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 405) {
-      return Promise.reject(
-        new Error(
-          'HTTP 405 Method Not Allowed: The API request hit a static frontend route instead of the Express backend. Verify VITE_API_URL in Vercel points to your deployed Render backend URL (not your Vercel URL) and redeploy.'
-        )
+      const err = new Error(
+        'HTTP 405 Method Not Allowed: The API request hit a static frontend route instead of the Express backend. Verify VITE_API_URL in Vercel points to your deployed Render backend URL (not your Vercel URL) and redeploy.'
       );
+      err.status = 405;
+      return Promise.reject(err);
     }
 
     const message =
@@ -101,7 +101,9 @@ api.interceptors.response.use(
       }
     }
 
-    return Promise.reject(new Error(message));
+    const err = new Error(message);
+    err.status = error.response?.status;
+    return Promise.reject(err);
   }
 );
 

@@ -74,7 +74,7 @@ export const TaskFormModal = ({
       description: form.description.trim(),
       priority: form.priority,
       status: form.status,
-      dueDate: form.dueDate || null,
+      dueDate: form.dueDate ? `${form.dueDate}T12:00:00.000Z` : null,
     };
 
     if (isAdmin) {
